@@ -17,6 +17,8 @@
 #include "esp_lcd_st7703.h"
 #elif CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_4_3
 #include "esp_lcd_st7701.h"
+#elif CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_5
+#include "esp_lcd_hx8394.h"
 #elif CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_7B
 #include "esp_lcd_ek79007.h"
 #elif CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_3_4C || CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_4C \
@@ -34,6 +36,56 @@
 #include <esp_lvgl_port.h>
 #include "esp_lcd_touch_gt911.h"
 #define TAG "WaveshareEsp32p4"
+
+#if CUSTOM_LCDDISPLAY
+class CustomLcdDisplay : public LcdDisplay {
+public:
+    CustomLcdDisplay(esp_lcd_panel_io_handle_t io, esp_lcd_panel_handle_t panel)
+        : LcdDisplay(io, panel, DISPLAY_WIDTH, DISPLAY_HEIGHT) {
+        lv_init();
+        lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
+        ESP_ERROR_CHECK(lvgl_port_init(&port_cfg));
+        const lvgl_port_display_cfg_t disp_cfg = {
+            .io_handle = io,
+            .panel_handle = panel,
+            .buffer_size = static_cast<uint32_t>(DISPLAY_WIDTH * 50),
+            .double_buffer = false,
+            .hres = DISPLAY_WIDTH,
+            .vres = DISPLAY_HEIGHT,
+            .rotation =
+                {
+                    .swap_xy = DISPLAY_SWAP_XY,
+                    .mirror_x = DISPLAY_MIRROR_X,
+                    .mirror_y = DISPLAY_MIRROR_Y,
+                },
+            .flags =
+                {
+                    .buff_dma = true,
+                    .buff_spiram = true,
+                    .sw_rotate = true,
+                },
+        };
+        const lvgl_port_display_dsi_cfg_t dsi_cfg = {};
+        display_ = lvgl_port_add_disp_dsi(&disp_cfg, &dsi_cfg);
+        ESP_ERROR_CHECK(display_ != nullptr ? ESP_OK : ESP_ERR_NO_MEM);
+#if CUSTOM_DISPLAY_ROTATION == 90
+        constexpr auto rotation = LV_DISPLAY_ROTATION_90;
+#elif CUSTOM_DISPLAY_ROTATION == 180
+        constexpr auto rotation = LV_DISPLAY_ROTATION_180;
+#elif CUSTOM_DISPLAY_ROTATION == 270
+        constexpr auto rotation = LV_DISPLAY_ROTATION_270;
+#else
+        constexpr auto rotation = LV_DISPLAY_ROTATION_0;
+#endif
+        lvgl_port_lock(0);
+        lv_display_set_rotation(display_, rotation);
+        if (DISPLAY_OFFSET_X != 0 || DISPLAY_OFFSET_Y != 0) {
+            lv_display_set_offset(display_, DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y);
+        }
+        lvgl_port_unlock();
+    }
+};
+#endif
 
 class WaveshareEsp32p4 : public WifiBoard {
 private:
@@ -104,7 +156,8 @@ private:
         esp_lcd_dpi_panel_config_t dpi_config = {
             .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
             .dpi_clock_freq_mhz = 46,
-            .pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565,
+            .in_color_format = LCD_COLOR_FMT_RGB565,
+            .out_color_format = LCD_COLOR_FMT_RGB565,
             .num_fbs = 1,
             .video_timing = {
                 .h_size = 720,
@@ -115,9 +168,6 @@ private:
                 .vsync_pulse_width = 4,
                 .vsync_back_porch = 12,
                 .vsync_front_porch = 30,
-            },
-            .flags = {
-                .use_dma2d = true,
             },
         };
         st7703_vendor_config_t vendor_config = {
@@ -132,9 +182,9 @@ private:
         };
 
         const esp_lcd_panel_dev_config_t lcd_dev_config = {
-            .reset_gpio_num = PIN_NUM_LCD_RST,
             .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
             .bits_per_pixel = 16,
+            .reset_gpio_num = PIN_NUM_LCD_RST,
             .vendor_config = &vendor_config,
         };
         esp_lcd_new_panel_st7703(io, &lcd_dev_config, &disp_panel);
@@ -142,7 +192,8 @@ private:
     esp_lcd_dpi_panel_config_t dpi_config = {                                                 
         .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,  
         .dpi_clock_freq_mhz = 30,                     
-        .pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565,                    
+        .in_color_format = LCD_COLOR_FMT_RGB565,
+        .out_color_format = LCD_COLOR_FMT_RGB565,
         .num_fbs = 1,                                 
         .video_timing = {                             
             .h_size = 480,                            
@@ -154,9 +205,6 @@ private:
             .vsync_back_porch = 2,                    
             .vsync_front_porch = 60,                  
         },                                            
-        .flags = {
-            .use_dma2d = true,
-        },                  
     };
     st7701_vendor_config_t vendor_config = {
         .init_cmds = vendor_specific_init_default,
@@ -172,17 +220,54 @@ private:
     };
 
     const esp_lcd_panel_dev_config_t lcd_dev_config = {
-            .reset_gpio_num = PIN_NUM_LCD_RST,
             .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
             .bits_per_pixel = 16,
+            .reset_gpio_num = PIN_NUM_LCD_RST,
             .vendor_config = &vendor_config,
     };
     esp_lcd_new_panel_st7701(io, &lcd_dev_config, &disp_panel);
+#elif CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_5
+        esp_lcd_dpi_panel_config_t dpi_config = {
+            .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
+            .dpi_clock_freq_mhz = 58,
+            .in_color_format = LCD_COLOR_FMT_RGB565,
+            .out_color_format = LCD_COLOR_FMT_RGB565,
+            .num_fbs = 1,
+            .video_timing = {
+                .h_size = DISPLAY_WIDTH,
+                .v_size = DISPLAY_HEIGHT,
+                .hsync_pulse_width = 20,
+                .hsync_back_porch = 20,
+                .hsync_front_porch = 40,
+                .vsync_pulse_width = 4,
+                .vsync_back_porch = 10,
+                .vsync_front_porch = 24,
+            },
+        };
+        hx8394_vendor_config_t vendor_config = {
+            .mipi_config = {
+                .dsi_bus = mipi_dsi_bus,
+                .dpi_config = &dpi_config,
+                .lane_num = 2,
+            },
+        };
+
+        const esp_lcd_panel_dev_config_t lcd_dev_config = {
+            .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
+            .bits_per_pixel = 16,
+            .reset_gpio_num = PIN_NUM_LCD_RST,
+            .vendor_config = &vendor_config,
+            .flags = {
+                .reset_active_high = true,
+            },
+        };
+        esp_lcd_new_panel_hx8394(io, &lcd_dev_config, &disp_panel);
 #elif CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_7B
     esp_lcd_dpi_panel_config_t dpi_config = {
             .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
             .dpi_clock_freq_mhz = 52,
-            .pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565,
+            .in_color_format = LCD_COLOR_FMT_RGB565,
+            .out_color_format = LCD_COLOR_FMT_RGB565,
             .num_fbs = 1,
             .video_timing = {
                 .h_size = 1024,
@@ -194,9 +279,6 @@ private:
                 .vsync_back_porch = 23,
                 .vsync_front_porch = 12,
             },
-            .flags = {
-                .use_dma2d = true,
-            },
         };
         ek79007_vendor_config_t vendor_config = {
             .mipi_config = {
@@ -206,9 +288,9 @@ private:
         };
 
         const esp_lcd_panel_dev_config_t lcd_dev_config = {
-            .reset_gpio_num = PIN_NUM_LCD_RST,
             .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
             .bits_per_pixel = 16,
+            .reset_gpio_num = PIN_NUM_LCD_RST,
             .vendor_config = &vendor_config,
         };
         esp_lcd_new_panel_ek79007(io, &lcd_dev_config, &disp_panel);
@@ -216,7 +298,8 @@ private:
     esp_lcd_dpi_panel_config_t dpi_config = {
             .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
             .dpi_clock_freq_mhz = 46,
-            .pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565,
+            .in_color_format = LCD_COLOR_FMT_RGB565,
+            .out_color_format = LCD_COLOR_FMT_RGB565,
             .num_fbs = 1,
             .video_timing = {
                 .h_size = DISPLAY_WIDTH,
@@ -228,9 +311,6 @@ private:
                 .vsync_back_porch = 12,
                 .vsync_front_porch = 24,
             },
-            .flags = {
-                .use_dma2d = true,
-            },
         };
         jd9365_vendor_config_t vendor_config = {
             .init_cmds = lcd_init_cmds,
@@ -243,17 +323,18 @@ private:
         };
 
         const esp_lcd_panel_dev_config_t lcd_dev_config = {
-            .reset_gpio_num = PIN_NUM_LCD_RST,
             .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
             .bits_per_pixel = 16,
+            .reset_gpio_num = PIN_NUM_LCD_RST,
             .vendor_config = &vendor_config,
         };
         esp_lcd_new_panel_jd9365(io, &lcd_dev_config, &disp_panel);
 #elif CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_8    || CONFIG_BOARD_TYPE_WAVESHARE_ESP32_P4_WIFI6_TOUCH_LCD_10_1
     esp_lcd_dpi_panel_config_t dpi_config = {
             .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
-            .dpi_clock_freq_mhz = 52,
-            .pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565,
+            .dpi_clock_freq_mhz = 80,
+            .in_color_format = LCD_COLOR_FMT_RGB565,
+            .out_color_format = LCD_COLOR_FMT_RGB565,
             .num_fbs = 1,
             .video_timing = {
                 .h_size = DISPLAY_WIDTH,
@@ -262,11 +343,8 @@ private:
                 .hsync_back_porch = 20,
                 .hsync_front_porch = 40,
                 .vsync_pulse_width = 4,
-                .vsync_back_porch = 10,
+                .vsync_back_porch = 12,
                 .vsync_front_porch = 30,
-            },
-            .flags = {
-                .use_dma2d = true,
             },
         };
         jd9365_vendor_config_t vendor_config = {
@@ -280,9 +358,9 @@ private:
         };
 
         const esp_lcd_panel_dev_config_t lcd_dev_config = {
-            .reset_gpio_num = PIN_NUM_LCD_RST,
             .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
             .bits_per_pixel = 16,
+            .reset_gpio_num = PIN_NUM_LCD_RST,
             .vendor_config = &vendor_config,
         };
         esp_lcd_new_panel_jd9365(io, &lcd_dev_config, &disp_panel);
@@ -290,7 +368,8 @@ private:
     esp_lcd_dpi_panel_config_t dpi_config = {
             .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
             .dpi_clock_freq_mhz = 80,
-            .pixel_format = LCD_COLOR_PIXEL_FORMAT_RGB565,
+            .in_color_format = LCD_COLOR_FMT_RGB565,
+            .out_color_format = LCD_COLOR_FMT_RGB565,
             .num_fbs = 1,
             .video_timing = {
                 .h_size = DISPLAY_WIDTH,
@@ -301,9 +380,6 @@ private:
                 .vsync_pulse_width = 30,
                 .vsync_back_porch = 20,
                 .vsync_front_porch = 2,
-            },
-            .flags = {
-                .use_dma2d = true,
             },
         };
         ili9881c_vendor_config_t vendor_config = {
@@ -317,9 +393,9 @@ private:
         };
 
         const esp_lcd_panel_dev_config_t lcd_dev_config = {
-            .reset_gpio_num = PIN_NUM_LCD_RST,
             .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
             .bits_per_pixel = 16,
+            .reset_gpio_num = PIN_NUM_LCD_RST,
             .vendor_config = &vendor_config,
         };
         esp_lcd_new_panel_ili9881c(io, &lcd_dev_config, &disp_panel);
@@ -327,8 +403,12 @@ private:
         esp_lcd_panel_reset(disp_panel);
         esp_lcd_panel_init(disp_panel);
 
+#if CUSTOM_LCDDISPLAY
+        display_ = new CustomLcdDisplay(io, disp_panel);
+#else
         display_ = new MipiLcdDisplay(io, disp_panel, DISPLAY_WIDTH, DISPLAY_HEIGHT,
                                        DISPLAY_OFFSET_X, DISPLAY_OFFSET_Y, DISPLAY_MIRROR_X, DISPLAY_MIRROR_Y, DISPLAY_SWAP_XY);
+#endif
     }
     void InitializeTouch()
     {
@@ -436,7 +516,10 @@ public:
             AUDIO_CODEC_PA_PIN, 
             AUDIO_CODEC_ES8311_ADDR, 
             AUDIO_CODEC_ES7210_ADDR, 
-            AUDIO_INPUT_REFERENCE);
+            AUDIO_INPUT_REFERENCE
+            , 30.0f  // Keep default input_gain (30.0f)
+            , 2      // Playback reference channel: physical MIC3 (0:MIC1, 1:MIC2, 2:MIC3, 3:MIC4), default 0.0f gain
+        );
         return &audio_codec;
     }
 
